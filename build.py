@@ -440,7 +440,7 @@ def grade_story(members, docs, toks, df, ctx):
     emo_rate = emo_titles / len(titles)
     s1 = 0.45 * pct_rank(ctx["neg_sorted"], neg) + 0.25 * pct_rank(ctx["pol_sorted"], pol) + 0.30 * min(100, emo_rate * 250)
     r1 = (f"Article language is more negative than {pct_rank(ctx['neg_sorted'], neg):.0f}% of today's coverage")
-    if emo_hits:
+    if emo_hits and emo_rate >= 0.05:
         r1 += f"; {emo_rate*100:.0f}% of headlines use charged words like " + ", ".join(f"“{w}”" for w, _ in emo_hits.most_common(3))
     r1 += "."
 
@@ -480,8 +480,9 @@ def grade_story(members, docs, toks, df, ctx):
     state_domains = [d for d in domains if d in STATE_MEDIA]
     state_share = len(state_domains) / nd
     s3 = 0.45 * pct_rank(ctx["noquote_rates"], noquote) + 0.35 * min(100, attrib * 300) + 0.20 * min(100, state_share * 400)
-    bits = [f"{noquote*100:.0f}% of articles contain no direct quote from anyone"]
-    if attrib:
+    typical = median(ctx["noquote_rates"])
+    bits = [f"{noquote*100:.0f}% of articles quote no one directly (typical story today: {typical*100:.0f}%)"]
+    if attrib >= 0.05:
         bits.append(f"{attrib*100:.0f}% of headlines lean on “reportedly / sources / claims”")
     if state_domains:
         bits.append("state-affiliated outlets carrying it: " + ", ".join(
@@ -531,7 +532,7 @@ def grade_story(members, docs, toks, df, ctx):
     ut_rate = ut_titles / len(titles)
     s5 = 0.55 * pct_rank(ctx["sg_sorted"], sg) + 0.45 * min(100, ut_rate * 300)
     r5 = f"Use of “we / they” group language is higher than {pct_rank(ctx['sg_sorted'], sg):.0f}% of today's coverage"
-    if ut_hits:
+    if ut_hits and ut_rate >= 0.05:
         r5 += f"; {ut_rate*100:.0f}% of headlines use words like " + ", ".join(f"“{w}”" for w, _ in ut_hits.most_common(3))
     r5 += "."
 
@@ -625,7 +626,7 @@ def build(arts, baseline, dmap, now):
         return (s["outlets_3h"] + 0.15 * s["outlets"]) * (1 + spike / 8)
     hot = sorted(stories, key=lambda s: -hot_score(s))[:60]
     covered = sorted(stories, key=lambda s: -s["outlets"])[:60]
-    latest = sorted([s for s in stories if s["first"] >= now - 6 * 3600], key=lambda s: -s["first"])[:60]
+    latest = sorted([s for s in stories if s["first"] >= now - 6 * 3600 and s["outlets"] >= 5], key=lambda s: -s["first"])[:60]
     keep = {s["id"]: s for s in hot + covered + latest}
     return {
         "generated": now,

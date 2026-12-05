@@ -196,10 +196,16 @@ def parse_gkg_zip(raw):
             except (IndexError, ValueError):
                 return 0.0
         quotes = [q for q in (f[22] or "").split("#") if q.strip()]
+        # most-mentioned country in the article (FIPS code), i.e. where the story takes place
+        locs = Counter()
+        for entry in (f[9] or "").split(";"):
+            parts = entry.split("#")
+            if len(parts) > 2 and len(parts[2]) == 2:
+                locs[parts[2]] += 1
         yield {
             "u": f[4], "d": registered_domain(f[3]), "t": title, "ts": ts,
             "tone": tv(0), "pos": tv(1), "neg": tv(2), "pol": tv(3), "sg": tv(5), "wc": int(tv(6)),
-            "q": len(quotes),
+            "q": len(quotes), "loc": locs.most_common(1)[0][0] if locs else "",
         }
 
 
@@ -571,10 +577,18 @@ def grade_story(members, docs, toks, df, ctx):
         if len(sample) >= 15:
             break
 
+    # ---- scope: is this a U.S. story or a world story? Decided by where it takes place.
+    locs = Counter(a.get("loc") for a in arts if a.get("loc"))
+    if locs and sum(locs.values()) >= 0.3 * len(arts):
+        scope = "us" if locs.most_common(1)[0][0] == "US" else "world"
+    else:  # older records without place data: fall back to where the outlets are
+        us_share = sum(1 for d in domains if dom_country[d] == "United States") / nd
+        scope = "us" if us_share >= 0.6 else "world"
+
     last3 = now - 3 * 3600
     d3 = len({a["d"] for a in arts if a["ts"] >= last3})
     return {
-        "title": docs[rep]["t"],
+        "title": docs[rep]["t"], "scope": scope,
         "terms": distinctive,
         "articles": len(arts), "outlets": nd, "outlets_3h": d3,
         "first": first, "last": max(a["ts"] for a in arts),
@@ -624,10 +638,17 @@ def build(arts, baseline, dmap, now):
     def hot_score(s):
         spike = min(s["spike"] or 1, 8)
         return (s["outlets_3h"] + 0.15 * s["outlets"]) * (1 + spike / 8)
-    hot = sorted(stories, key=lambda s: -hot_score(s))[:60]
-    covered = sorted(stories, key=lambda s: -s["outlets"])[:60]
-    latest = sorted([s for s in stories if s["first"] >= now - 6 * 3600 and s["outlets"] >= 5], key=lambda s: -s["first"])[:60]
-    keep = {s["id"]: s for s in hot + covered + latest}
+    lists, keep = {}, {}
+    for scope in ("all", "us", "world"):
+        pool = stories if scope == "all" else [s for s in stories if s["scope"] == scope]
+        hot = sorted(pool, key=lambda s: -hot_score(s))[:60]
+        covered = sorted(pool, key=lambda s: -s["outlets"])[:60]
+        latest = sorted([s for s in pool if s["first"] >= now - 6 * 3600 and s["outlets"] >= 5],
+                        key=lambda s: -s["first"])[:60]
+        lists[scope] = {"hot": [s["id"] for s in hot], "covered": [s["id"] for s in covered],
+                        "latest": [s["id"] for s in latest]}
+        for s in hot + covered + latest:
+            keep[s["id"]] = s
     return {
         "generated": now,
         "window_hours": WINDOW_HOURS,
@@ -636,8 +657,7 @@ def build(arts, baseline, dmap, now):
         "countries": len([c for c in all_country if c != "Unknown"]),
         "stories_total": len(stories),
         "baseline_days": len(prior_days),
-        "lists": {"hot": [s["id"] for s in hot], "covered": [s["id"] for s in covered],
-                  "latest": [s["id"] for s in latest]},
+        "lists": lists,
         "stories": keep,
     }
 

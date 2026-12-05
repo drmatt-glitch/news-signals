@@ -46,6 +46,9 @@ button{font:inherit;color:inherit}
 .tabs{display:flex;gap:4px}
 .tab{border:0;background:none;padding:10px 14px;min-height:44px;border-radius:999px;font-weight:600;cursor:pointer;color:var(--mute)}
 .tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.scope{border-left:1px solid var(--line);padding-left:12px}
+.scope .tab[aria-selected=true]{background:var(--sig);color:#fff}
+@media(max-width:600px){.scope{border-left:0;padding-left:0}}
 .filt{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
 .filt select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:44px}
 @media(max-width:600px){.filt{margin-left:0;width:100%}.tab{padding:10px 12px}}
@@ -55,6 +58,11 @@ button{font:inherit;color:inherit}
     <button class="tab" role="tab" id="t-hot" data-k="hot" aria-selected="true">Hot</button>
     <button class="tab" role="tab" id="t-covered" data-k="covered" aria-selected="false">Most covered</button>
     <button class="tab" role="tab" id="t-latest" data-k="latest" aria-selected="false">Latest</button>
+  </div>
+  <div class="tabs scope" role="tablist" aria-label="Region">
+    <button class="tab" role="tab" data-s="all" aria-selected="true">All</button>
+    <button class="tab" role="tab" data-s="us" aria-selected="false">U.S.</button>
+    <button class="tab" role="tab" data-s="world" aria-selected="false">World</button>
   </div>
   <label class="filt">Show
     <select id="minlit">
@@ -146,10 +154,10 @@ const ago = ts => { const m = Math.max(0, Math.round((Date.now()/1000 - ts)/60))
 const feedEl = document.getElementById("feed");
 const statsEl = document.getElementById("stats");
 const minSel = document.getElementById("minlit");
-let data = null, tab = "hot", open = new Set();
+let data = null, tab = "hot", scope = "all", open = new Set();
 
-try { const s = JSON.parse(localStorage.getItem("ns-prefs") || "{}"); if (s.tab) tab = s.tab; if (s.min) minSel.value = s.min; } catch (e) {}
-function savePrefs(){ try { localStorage.setItem("ns-prefs", JSON.stringify({tab, min: minSel.value})); } catch (e) {} }
+try { const s = JSON.parse(localStorage.getItem("ns-prefs") || "{}"); if (s.tab) tab = s.tab; if (s.scope) scope = s.scope; if (s.min) minSel.value = s.min; } catch (e) {}
+function savePrefs(){ try { localStorage.setItem("ns-prefs", JSON.stringify({tab, scope, min: minSel.value})); } catch (e) {} }
 
 function meter(signs){
   const by = Object.fromEntries(signs.map(s => [s.key, s]));
@@ -202,12 +210,16 @@ function drawCharts(){
 const ro = new ResizeObserver(drawCharts);
 
 function render(){
-  document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", String(b.dataset.k === tab)));
+  document.querySelectorAll(".tab[data-k]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.k === tab)));
+  document.querySelectorAll(".tab[data-s]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.s === scope)));
   if (!data) return;
   const min = Number(minSel.value);
-  const list = (data.lists[tab] || []).map(id => data.stories[id]).filter(s => s && s.lit >= min);
+  const L = data.lists[scope] || (scope === "all" ? data.lists : null);   // older feeds had no regions
+  const ids = (L && L[tab]) || [];
+  const list = ids.map(id => data.stories[id]).filter(s => s && s.lit >= min);
+  const where = scope === "us" ? " U.S." : scope === "world" ? " world" : "";
   feedEl.innerHTML = list.length ? list.map(card).join("") :
-    `<li class="empty">${tab === "latest" ? "No new stories in the last 6 hours" : "No stories"}${min ? " with that many signs lit" : ""}. Try another tab or filter.</li>`;
+    `<li class="empty">${!L ? "The U.S. / World split appears after the next hourly update." : (tab === "latest" ? `No new${where} stories in the last 6 hours` : `No${where} stories`) + (min ? " with that many signs lit" : "") + ". Try another tab or filter."}</li>`;
   feedEl.querySelectorAll("svg[data-hours]").forEach(s => ro.observe(s));
   drawCharts();
 }
@@ -216,7 +228,8 @@ feedEl.addEventListener("click", e => {
   const b = e.target.closest("button.head"); if (!b) return;
   const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
 });
-document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => { tab = b.dataset.k; open.clear(); savePrefs(); render(); }));
+document.querySelectorAll(".tab[data-k]").forEach(b => b.addEventListener("click", () => { tab = b.dataset.k; open.clear(); savePrefs(); render(); }));
+document.querySelectorAll(".tab[data-s]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.s; open.clear(); savePrefs(); render(); }));
 minSel.addEventListener("change", () => { savePrefs(); render(); });
 
 async function load(){

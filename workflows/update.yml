@@ -1,0 +1,53 @@
+name: Update feed
+
+on:
+  schedule:
+    - cron: "7 * * * *"     # every hour, 7 minutes past
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-feed
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get previous state from the gh-pages branch
+        run: |
+          mkdir -p out
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch --depth 1 origin gh-pages
+            git --work-tree=out checkout FETCH_HEAD -- . || true
+          fi
+          ls -la out out/state 2>/dev/null || true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download new GDELT files and build the feed
+        run: python scripts/build.py --state out/state --out out
+
+      - name: Copy the page
+        run: |
+          cp site/index.html out/index.html
+          touch out/.nojekyll
+
+      - name: Publish to gh-pages (single commit, keeps the repo small)
+        run: |
+          cd out
+          git init -q -b gh-pages
+          git config user.name "news-signals-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Feed update $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages

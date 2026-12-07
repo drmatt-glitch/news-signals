@@ -41,6 +41,26 @@ button{font:inherit;color:inherit}
 </header>
 
 <style>
+.srch{padding-top:16px}
+.srch form{display:flex;gap:8px}
+.srch input{flex:1;font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);min-height:48px}
+.srch button{font-weight:600;border:0;border-radius:10px;padding:0 18px;background:var(--ink);color:var(--bg);min-height:48px;cursor:pointer}
+.panel{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.panel h2{font:600 19px/1.3 Newsreader,Georgia,serif;margin:0 0 6px}
+.panel p{margin:0 0 10px;color:var(--mute);font-size:15px}
+.panel .links{margin-top:6px}
+.links a.go,.links button.go{background:var(--sig);color:#fff;border-color:var(--sig)}
+.copied{font-size:13px;color:var(--mute);margin-left:4px}
+</style>
+<section class="wrap srch" aria-label="Search and check">
+  <form id="sform" role="search">
+    <input id="q" type="search" placeholder="Search the feed, or paste an article link to check it" autocomplete="off" enterkeyhint="search">
+    <button type="submit">Go</button>
+  </form>
+  <div id="spanel"></div>
+</section>
+
+<style>
 .bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
 .bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-top:10px;padding-bottom:10px}
 .tabs{display:flex;gap:4px}
@@ -49,9 +69,10 @@ button{font:inherit;color:inherit}
 .scope{border-left:1px solid var(--line);padding-left:12px}
 .scope .tab[aria-selected=true]{background:var(--sig);color:#fff}
 @media(max-width:600px){.scope{border-left:0;padding-left:0}}
+.filt.min{margin-left:0}
 .filt{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
 .filt select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:44px}
-@media(max-width:600px){.filt{margin-left:0;width:100%}.tab{padding:10px 12px}}
+@media(max-width:600px){.bar{position:static}.filt{margin-left:0}.tab{padding:10px 12px}}
 </style>
 <nav class="bar"><div class="wrap">
   <div class="tabs" role="tablist">
@@ -64,7 +85,14 @@ button{font:inherit;color:inherit}
     <button class="tab" role="tab" data-s="us" aria-selected="false">U.S.</button>
     <button class="tab" role="tab" data-s="world" aria-selected="false">World</button>
   </div>
-  <label class="filt">Show
+  <label class="filt span">Time
+    <select id="span">
+      <option value="1">Last 24 hours</option>
+      <option value="7">Last 7 days</option>
+      <option value="21">Last 3 weeks</option>
+    </select>
+  </label>
+  <label class="filt min">Show
     <select id="minlit">
       <option value="0">all stories</option>
       <option value="2">2+ signs lit</option>
@@ -154,10 +182,12 @@ const ago = ts => { const m = Math.max(0, Math.round((Date.now()/1000 - ts)/60))
 const feedEl = document.getElementById("feed");
 const statsEl = document.getElementById("stats");
 const minSel = document.getElementById("minlit");
+const spanSel = document.getElementById("span");
+let hist = null, histLoading = false;
 let data = null, tab = "hot", scope = "all", open = new Set();
 
-try { const s = JSON.parse(localStorage.getItem("ns-prefs") || "{}"); if (s.tab) tab = s.tab; if (s.scope) scope = s.scope; if (s.min) minSel.value = s.min; } catch (e) {}
-function savePrefs(){ try { localStorage.setItem("ns-prefs", JSON.stringify({tab, scope, min: minSel.value})); } catch (e) {} }
+try { const s = JSON.parse(localStorage.getItem("ns-prefs") || "{}"); if (s.tab) tab = s.tab; if (s.scope) scope = s.scope; if (s.min) minSel.value = s.min; if (s.span) spanSel.value = s.span; } catch (e) {}
+function savePrefs(){ try { localStorage.setItem("ns-prefs", JSON.stringify({tab, scope, min: minSel.value, span: spanSel.value})); } catch (e) {} }
 
 function meter(signs){
   const by = Object.fromEntries(signs.map(s => [s.key, s]));
@@ -171,7 +201,7 @@ function card(s){
   return `<li class="card" id="${esc(s.id)}">
     <button class="head" aria-expanded="${isOpen}" data-id="${esc(s.id)}">
       <h2 class="ttl">${esc(s.title)}</h2>
-      <div class="meta"><span>${s.outlets} outlets</span><span>${s.countries.filter(c=>c.c!=="Unknown").length} countries</span><span>${s.articles} articles</span><span>first seen ${ago(s.first)}</span></div>
+      <div class="meta"><span>${s.outlets} outlets</span><span>${s.countries.filter(c=>c.c!=="Unknown").length} countries</span>${span() === 1 ? `<span>${s.articles} articles</span>` : ""}<span>first seen ${ago(s.first)}</span>${span() > 1 && Date.now()/1000 - s.last > 86400 ? `<span>last seen ${ago(s.last)}</span>` : ""}</div>
       <div class="sigrow">${meter(s.signs)}<span class="lit ${s.lit>=3?'h':''}">${s.lit} of 5 signs lit</span>${pushed}${st}</div>
     </button>
     ${isOpen ? body(s) : ""}
@@ -190,12 +220,73 @@ function body(s){
   const q = encodeURIComponent((s.terms || []).slice(0,3).join(" ") || s.title);
   return `<div class="body">
     <h3>The five signs</h3><div class="signs">${signs}</div>
-    <h3>Coverage by hour, last 24 hours</h3><div class="fig"><svg data-hours="${esc(s.hours.join(","))}" role="img" aria-label="Articles per hour over the last 24 hours"></svg></div>
+    ${span() === 1 ? `<h3>Coverage by hour, last 24 hours</h3><div class="fig"><svg data-hours="${esc(s.hours.join(","))}" data-from="24h ago" data-to="now" role="img" aria-label="Articles per hour over the last 24 hours"></svg></div>`
+      : `<h3>Outlets covering it each day, last ${span() === 7 ? "7 days" : "3 weeks"}</h3><div class="fig"><svg data-hours="${esc((s["days_" + span()] || []).join(","))}" data-from="${span()} days ago" data-to="today" role="img" aria-label="Outlets per day"></svg></div>
+         <p class="push">Grades are from this story's biggest day of coverage.</p>`}
     ${ctry ? `<h3>Where it's covered (articles · share vs. that country's normal)</h3><div class="ctry">${ctry}</div>` : ""}
     <h3>Articles from different outlets</h3><ul class="arts">${arts}</ul>
-    <div class="links"><a href="https://news.google.com/search?q=${q}" target="_blank" rel="noopener">Compare on Google News</a><a href="https://www.bing.com/news/search?q=${q}" target="_blank" rel="noopener">Compare on Bing News</a></div>
+    <div class="links">${checkLinks(s.sample[0]?.u || "", s.title, (s.terms || []).slice(0,3).join(" ") || s.title)}</div>
   </div>`;
 }
+
+// ---------- checking: hand a story or link to Claude, fact-checkers and other coverage
+function claudePrompt(url, title){
+  const what = url ? `this news article: ${url}` : `this news story: "${title}"`;
+  return `Use my news-check skill if I have it. Check ${what}` + (url && title ? ` (headline: "${title}")` : "") + `
+
+1. Summarize what it claims, separating facts from opinion.
+2. Find how at least 5 other outlets cover the same event, across the political spectrum and at least two other countries. Say what each includes or leaves out compared with this one.
+3. Search fact-checkers (Snopes, PolitiFact, FactCheck.org, AP Fact Check, Reuters Fact Check, Full Fact, Lead Stories, Google Fact Check Explorer) for its key claims and report any verdicts.
+4. Grade it on five manipulation signs, low/medium/high, with a reason for each: emotion before facts, same phrase everywhere, sourcing that loops back on itself, convenient timing, and us-vs-them framing or pressure.
+5. Bottom line: what is well supported, what is disputed or unverified, and what important context is missing.
+Cite your sources.`;
+}
+function checkLinks(url, title, query){
+  const q = encodeURIComponent(query || title || "");
+  const p = encodeURIComponent(claudePrompt(url, title));
+  return `<a class="go claude" href="https://claude.ai/new?q=${p}" target="_blank" rel="noopener" data-p="${esc(claudePrompt(url, title))}">Check with Claude</a>` +
+    `<a href="https://toolbox.google.com/factcheck/explorer/search/${q};hl=en" target="_blank" rel="noopener">Fact checks (Google)</a>` +
+    `<a href="https://www.snopes.com/search/?q=${q}" target="_blank" rel="noopener">Snopes</a>` +
+    `<a href="https://www.politifact.com/search/?q=${q}" target="_blank" rel="noopener">PolitiFact</a>` +
+    `<a href="https://news.google.com/search?q=${q}" target="_blank" rel="noopener">Other coverage</a>`;
+}
+// copy the prompt too, in case Claude opens without it filled in
+document.addEventListener("click", e => {
+  const a = e.target.closest("a.claude"); if (!a) return;
+  try { navigator.clipboard.writeText(a.dataset.p).then(() => {
+    if (!a.nextElementSibling?.classList.contains("copied")) a.insertAdjacentHTML("afterend", '<span class="copied">Prompt copied, paste it if Claude opens empty</span>');
+  }).catch(() => {}); } catch (err) {}
+});
+
+const sform = document.getElementById("sform"), qEl = document.getElementById("q"), spanel = document.getElementById("spanel");
+let query = "", forcedList = null;
+function slugWords(u){
+  try { const x = new URL(u); const seg = x.pathname.split("/").filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
+    return seg.replace(/\.[a-z]+$/i, "").replace(/[-_]+/g, " ").replace(/\b\d{4,}\b/g, "").replace(/\s+/g, " ").trim();
+  } catch (e) { return ""; }
+}
+function runSearch(){
+  query = qEl.value.trim();
+  forcedList = null;
+  if (!query){ spanel.innerHTML = ""; render(); return; }
+  if (/^https?:\/\//i.test(query)){
+    const words = slugWords(query);
+    let found = null;
+    if (cur()) for (const s of Object.values(cur().stories)) if (s.sample.some(a => a.u === query)) { found = s; break; }
+    spanel.innerHTML = `<div class="panel"><h2>Check this article</h2>
+      <p>${found ? `It's part of a story in your feed: <b>${esc(found.title)}</b> (${found.lit} of 5 signs lit).` : "Claude reads the article, compares it with other outlets, looks for fact checks and grades the five signs. The other buttons search by the words in the link."}</p>
+      <div class="links">${checkLinks(query, found?.title || "", words || found?.title || "")}</div></div>`;
+    if (found) { open.add(found.id); }
+    forcedList = found ? [found] : null;
+    render();
+    return;
+  }
+  spanel.innerHTML = `<div class="panel"><h2>Check “${esc(query)}”</h2><p>Matching stories from the last 24 hours are listed below. To dig deeper:</p><div class="links">${checkLinks("", query, query)}</div></div>`;
+  render();
+}
+sform.addEventListener("submit", e => { e.preventDefault(); runSearch(); });
+qEl.addEventListener("search", runSearch);   // fires when the built-in ✕ clears the box
+qEl.addEventListener("input", () => { if (!qEl.value) runSearch(); });
 
 function drawCharts(){
   for (const svg of feedEl.querySelectorAll("svg[data-hours]")){
@@ -203,20 +294,35 @@ function drawCharts(){
     const W = svg.clientWidth, H = svg.clientHeight, max = Math.max(1, ...hrs), bw = W / hrs.length;
     let out = "";
     hrs.forEach((v, i) => { const h = (H - 18) * v / max; out += `<rect x="${(i*bw+1).toFixed(1)}" y="${(H-16-h).toFixed(1)}" width="${Math.max(1,bw-2).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="currentColor" opacity="${v===max?1:.55}"/>`; });
-    out += `<text x="0" y="${H-2}" font-size="12" fill="currentColor" opacity=".6">24h ago</text><text x="${W}" y="${H-2}" font-size="12" text-anchor="end" fill="currentColor" opacity=".6">now</text>`;
+    out += `<text x="0" y="${H-2}" font-size="12" fill="currentColor" opacity=".6">${esc(svg.dataset.from)}</text><text x="${W}" y="${H-2}" font-size="12" text-anchor="end" fill="currentColor" opacity=".6">${esc(svg.dataset.to)}</text>`;
     svg.innerHTML = out;
   }
 }
 const ro = new ResizeObserver(drawCharts);
 
 function render(){
+  const forced = forcedList;
   document.querySelectorAll(".tab[data-k]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.k === tab)));
   document.querySelectorAll(".tab[data-s]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.s === scope)));
   if (!data) return;
+  if (span() > 1 && !hist) {
+    feedEl.innerHTML = `<li class="empty">${histLoading ? "Loading the archive…" : "The archive appears after the next update."}</li>`;
+    return;
+  }
+  const C = cur();
   const min = Number(minSel.value);
-  const L = data.lists[scope] || (scope === "all" ? data.lists : null);   // older feeds had no regions
+  const L = C.lists[scope] || (scope === "all" ? C.lists : null);   // older feeds had no regions
   const ids = (L && L[tab]) || [];
-  const list = ids.map(id => data.stories[id]).filter(s => s && s.lit >= min);
+  let list;
+  if (forced) list = forced;
+  else if (query && !/^https?:\/\//i.test(query)) {   // word search covers every story in the feed
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    list = Object.values(C.stories).filter(s => {
+      const hay = (s.title + " " + (s.terms || []).join(" ") + " " + s.sample.map(a => a.t).join(" ")).toLowerCase();
+      return terms.every(t => hay.includes(t)) && s.lit >= min && (scope === "all" || !s.scope || s.scope === scope);
+    }).sort((a, b) => b.outlets - a.outlets);
+    if (!list.length) { feedEl.innerHTML = `<li class="empty">No stories in the last 24 hours mention “${esc(query)}”. Use the buttons above to search beyond the feed.</li>`; return; }
+  } else list = ids.map(id => C.stories[id]).filter(s => s && s.lit >= min);
   const where = scope === "us" ? " U.S." : scope === "world" ? " world" : "";
   feedEl.innerHTML = list.length ? list.map(card).join("") :
     `<li class="empty">${!L ? "The U.S. / World split appears after the next hourly update." : (tab === "latest" ? `No new${where} stories in the last 6 hours` : `No${where} stories`) + (min ? " with that many signs lit" : "") + ". Try another tab or filter."}</li>`;
@@ -231,6 +337,20 @@ feedEl.addEventListener("click", e => {
 document.querySelectorAll(".tab[data-k]").forEach(b => b.addEventListener("click", () => { tab = b.dataset.k; open.clear(); savePrefs(); render(); }));
 document.querySelectorAll(".tab[data-s]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.s; open.clear(); savePrefs(); render(); }));
 minSel.addEventListener("change", () => { savePrefs(); render(); });
+spanSel.addEventListener("change", () => { open.clear(); savePrefs(); if (span() > 1) loadHist(); query ? runSearch() : render(); });
+function span(){ return Number(spanSel.value) || 1; }
+function cur(){
+  if (span() === 1) return data;
+  if (!hist) return null;
+  return {lists: hist.windows[String(span())] || {}, stories: hist.stories};
+}
+async function loadHist(){
+  if (histLoading) return;
+  histLoading = true; render();
+  try { const r = await fetch("history.json?t=" + Date.now(), {cache: "no-store"}); if (r.ok) hist = await r.json(); } catch (e) {}
+  histLoading = false;
+  query ? runSearch() : render();
+}
 
 async function load(){
   try {
@@ -239,8 +359,10 @@ async function load(){
     data = await r.json();
     const age = ago(data.generated);
     statsEl.innerHTML = `<span>Updated <b>${esc(age)}</b></span><span><b>${data.articles.toLocaleString()}</b> articles</span><span><b>${data.outlets.toLocaleString()}</b> outlets</span><span><b>${data.countries}</b> countries</span><span><b>${data.stories_total.toLocaleString()}</b> stories, last 24h</span>` +
-      (data.baseline_days < 3 ? `<span>Sudden-spike grading starts after 3 days of history</span>` : "");
-    render();
+      (data.baseline_days < 3 ? `<span>Sudden-spike grading starts after 3 days of history</span>` : "") +
+      (data.history_days != null && data.history_days < 21 ? `<span>Archive so far: ${esc(data.history_days)} of 21 days</span>` : "");
+    if (span() > 1) await loadHist();
+    query ? runSearch() : render();
   } catch (e) {
     statsEl.innerHTML = "<span>The feed hasn't been built yet. The first update runs within the hour.</span>";
     feedEl.innerHTML = '<li class="err">No feed yet.</li>';

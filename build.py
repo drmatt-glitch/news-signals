@@ -587,7 +587,12 @@ def grade_story(members, docs, toks, df, ctx):
 
     last3 = now - 3 * 3600
     d3 = len({a["d"] for a in arts if a["ts"] >= last3})
+    day_dom = defaultdict(set)
+    for a in arts:
+        day_dom[datetime.fromtimestamp(a["ts"], timezone.utc).strftime("%Y-%m-%d")].add(a["d"])
     return {
+        "_sig": [w for w, _ in cf.most_common(20)], "_domains": domains,
+        "_days": {d: len(v) for d, v in day_dom.items()},
         "title": docs[rep]["t"], "scope": scope,
         "terms": distinctive,
         "articles": len(arts), "outlets": nd, "outlets_3h": d3,
@@ -658,8 +663,109 @@ def build(arts, baseline, dmap, now):
         "stories_total": len(stories),
         "baseline_days": len(prior_days),
         "lists": lists,
-        "stories": keep,
+        "stories": {k: public(v) for k, v in keep.items()},
+        "_all": stories,
     }
+
+
+def public(s):
+    return {k: v for k, v in s.items() if not k.startswith("_")}
+
+
+# ---------------------------------------------------------------- 3-week archive
+ARCHIVE_DAYS = 21
+ARCHIVE_MIN_OUTLETS = 5
+
+
+def update_archive(state_dir, stories, now):
+    """Merge this run's 24h stories into a rolling archive of story summaries.
+    Each run sees a full 24h window, so gaps between runs shorter than a day lose nothing."""
+    path = os.path.join(state_dir, "archive.json.gz")
+    arch = []
+    if os.path.exists(path):
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            arch = json.load(fh)
+    active = [a for a in arch if a["last"] >= now - 72 * 3600]
+    nxt = max([int(a["aid"][1:]) for a in arch] + [0]) + 1
+    for s in stories:
+        if s["outlets"] < ARCHIVE_MIN_OUTLETS:
+            continue
+        sig = set(s["_sig"])
+        best, best_j = None, 0.0
+        for a in active:
+            j = jaccard(sig, set(a["sig"]))
+            if j > best_j:
+                best, best_j = a, j
+        if best is None or best_j < 0.3:
+            best = {"aid": f"a{nxt}", "first": s["first"], "last": s["last"], "sig": s["_sig"],
+                    "dom": [], "n_out": 0, "days": {}, "peak": 0, "snap": None}
+            nxt += 1
+            arch.append(best)
+            active.append(best)
+        best["first"] = min(best["first"], s["first"])
+        best["last"] = max(best["last"], s["last"])
+        merged_sig = Counter(best["sig"]) + Counter(s["_sig"])
+        best["sig"] = [w for w, _ in merged_sig.most_common(25)]
+        doms = set(best["dom"]) | set(s["_domains"])
+        best["n_out"] = max(best["n_out"], len(doms))
+        best["dom"] = sorted(doms)[:4000]
+        for d, n in s["_days"].items():
+            best["days"][d] = max(best["days"].get(d, 0), n)
+        if s["outlets"] >= best["peak"]:      # keep the snapshot from the story's biggest day
+            best["peak"] = s["outlets"]
+            best["snap"] = public(s)
+        else:                                  # still refresh how many signs are lit if it got worse
+            if s["lit"] > best["snap"]["lit"]:
+                best["snap"]["signs"], best["snap"]["lit"], best["snap"]["overall"] = s["signs"], s["lit"], s["overall"]
+    arch = [a for a in arch if a["last"] >= now - ARCHIVE_DAYS * 86400]
+    for a in arch:                            # drop outlet lists once a story goes quiet
+        if a["last"] < now - 72 * 3600:
+            a["dom"] = []
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(arch, fh, separators=(",", ":"))
+    return arch
+
+
+def history_feed(arch, now):
+    """Lists for the 7-day and 3-week views, in the same shape the page already reads."""
+    today = datetime.fromtimestamp(now, timezone.utc).date()
+    out = {"generated": now, "windows": {}, "stories": {}}
+    for days in (7, ARCHIVE_DAYS):
+        start = now - days * 86400
+        pool = []
+        for a in arch:
+            if a["last"] < start or not a["snap"]:
+                continue
+            s = dict(a["snap"])
+            s["id"] = a["aid"]
+            s["outlets"] = a["n_out"]
+            s["first"], s["last"] = a["first"], a["last"]
+            s["articles"] = s.get("articles", 0)
+            s["sample"] = s.get("sample", [])[:8]
+            bins = []
+            for k in range(days - 1, -1, -1):
+                d = (today - timedelta(days=k)).strftime("%Y-%m-%d")
+                bins.append(a["days"].get(d, 0))
+            s["days_" + str(days)] = bins
+            s["recent"] = sum(bins[-2:])
+            pool.append(s)
+        lists = {}
+        for scope in ("all", "us", "world"):
+            p = pool if scope == "all" else [s for s in pool if s.get("scope") == scope]
+            hot = sorted(p, key=lambda s: -(s["recent"] + 0.1 * s["outlets"]))[:80]
+            covered = sorted(p, key=lambda s: -s["outlets"])[:80]
+            latest = sorted([s for s in p if s["outlets"] >= 10], key=lambda s: -s["first"])[:80]
+            lists[scope] = {"hot": [s["id"] for s in hot], "covered": [s["id"] for s in covered],
+                            "latest": [s["id"] for s in latest]}
+            for s in hot + covered + latest:
+                prev = out["stories"].get(s["id"], {})
+                prev.update(s)
+                prev.pop("recent", None)
+                out["stories"][s["id"]] = prev
+        out["windows"][str(days)] = lists
+    oldest = min((a["first"] for a in arch), default=now)
+    out["history_days"] = round((now - oldest) / 86400, 1)
+    return out
 
 
 def main():
@@ -687,9 +793,15 @@ def main():
     baseline = update_baseline(args.state, arts)
 
     feed = build(arts, baseline, dmap, now)
+    arch = update_archive(args.state, feed.pop("_all"), now)
+    hist = history_feed(arch, now)
+    feed["history_days"] = hist["history_days"]
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "feed.json"), "w") as fh:
         json.dump(feed, fh, separators=(",", ":"))
+    with open(os.path.join(args.out, "history.json"), "w") as fh:
+        json.dump(hist, fh, separators=(",", ":"))
+    log(f"archive: {len(arch)} stories over {hist['history_days']} days")
     log(f"wrote feed.json: {len(feed['stories'])} stories, {feed['articles']} articles")
 
 

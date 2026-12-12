@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News Signals</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a sober wire-desk front page, calm, factual, no alarmism
+   IDEA: the morning news digest, each story stamped with a five-light signal strip
+   PICTURE: the feed itself, with five-segment signal meters as the visual rhythm
+   COLOUR and TYPE: paper white / ink black, one signal red; Newsreader headlines + Public Sans
+   LAYOUT: masthead, tabs, single readable column of story cards that open in place */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf9,#121314);--card:light-dark(#ffffff,#1b1c1e);--ink:light-dark(#141414,#ececea);
+--mute:light-dark(#5f6266,#a3a6ab);--line:light-dark(#e2e2de,#2d2f33);--sig:light-dark(#c8102e,#ff5a6e);--mid:light-dark(#c77700,#f0a640);
+--low:light-dark(#d6d6d1,#3a3c40);--soft:light-dark(#f2f1ec,#232427)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(4vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.mast{border-bottom:3px double var(--ink);padding:28px 0 14px}
+.mast h1{font:700 clamp(36px,6vw,52px)/1.05 Newsreader,Georgia,serif;margin:0;letter-spacing:-.01em}
+.mast p{margin:6px 0 0;color:var(--mute);font-size:15px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:14px;color:var(--mute)}
+.stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+</style>
+<header class="wrap mast">
+  <h1>News Signals</h1>
+  <p>What the world's news is pushing right now, and how many of the five manipulation signs each story shows.</p>
+  <div class="stats" id="stats"><span>Loading the latest feed…</span></div>
+</header>
+
+<style>
+.srch{padding-top:16px}
+.srch form{display:flex;gap:8px}
+.srch input{flex:1;font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);min-height:48px}
+.srch button{font-weight:600;border:0;border-radius:10px;padding:0 18px;background:var(--ink);color:var(--bg);min-height:48px;cursor:pointer}
+.panel{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.panel h2{font:600 19px/1.3 Newsreader,Georgia,serif;margin:0 0 6px}
+.panel p{margin:0 0 10px;color:var(--mute);font-size:15px}
+.panel .links{margin-top:6px}
+.links a.go,.links button.go{background:var(--sig);color:#fff;border-color:var(--sig)}
+.copied{font-size:13px;color:var(--mute);margin-left:4px}
+</style>
+<section class="wrap srch" aria-label="Search and check">
+  <form id="sform" role="search">
+    <input id="q" type="search" placeholder="Search the feed, or paste an article link to check it" autocomplete="off" enterkeyhint="search">
+    <button type="submit">Go</button>
+  </form>
+  <div id="spanel"></div>
+</section>
+
+<style>
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-top:10px;padding-bottom:10px}
+.tabs{display:flex;gap:4px}
+.tab{border:0;background:none;padding:10px 14px;min-height:44px;border-radius:999px;font-weight:600;cursor:pointer;color:var(--mute)}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.scope{border-left:1px solid var(--line);padding-left:12px}
+.scope .tab[aria-selected=true]{background:var(--sig);color:#fff}
+@media(max-width:600px){.scope{border-left:0;padding-left:0}}
+.filt.min{margin-left:0}
+.filt{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+.filt select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:44px}
+@media(max-width:600px){.bar{position:static}.filt{margin-left:0}.tab{padding:10px 12px}}
+</style>
+<nav class="bar"><div class="wrap">
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="t-hot" data-k="hot" aria-selected="true">Hot</button>
+    <button class="tab" role="tab" id="t-covered" data-k="covered" aria-selected="false">Most covered</button>
+    <button class="tab" role="tab" id="t-latest" data-k="latest" aria-selected="false">Latest</button>
+  </div>
+  <div class="tabs scope" role="tablist" aria-label="Region">
+    <button class="tab" role="tab" data-s="all" aria-selected="true">All</button>
+    <button class="tab" role="tab" data-s="us" aria-selected="false">U.S.</button>
+    <button class="tab" role="tab" data-s="world" aria-selected="false">World</button>
+  </div>
+  <label class="filt span">Time
+    <select id="span">
+      <option value="1">Last 24 hours</option>
+      <option value="7">Last 7 days</option>
+      <option value="21">Last 3 weeks</option>
+    </select>
+  </label>
+  <label class="filt min">Show
+    <select id="minlit">
+      <option value="0">all stories</option>
+      <option value="2">2+ signs lit</option>
+      <option value="3">3+ signs lit</option>
+    </select>
+  </label>
+</div></nav>
+
+<style>
+.feed{list-style:none;margin:0;padding:18px 0 8px;display:grid;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.head{display:block;width:100%;text-align:left;background:none;border:0;padding:16px 18px;cursor:pointer}
+.ttl{font:600 clamp(19px,2.6vw,22px)/1.25 Newsreader,Georgia,serif;margin:0 0 8px;text-wrap:balance}
+.meta{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:2px 12px}
+.meta span{white-space:nowrap}
+.sigrow{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+.meter{display:flex;gap:3px}
+.meter i{width:26px;height:8px;border-radius:2px;background:var(--low)}
+.meter i.medium{background:var(--mid)}.meter i.high{background:var(--sig)}
+.meter i.pending{background:repeating-linear-gradient(45deg,var(--low) 0 3px,transparent 3px 6px)}
+.lit{font-size:14px;font-weight:600}
+.lit.h{color:var(--sig)}
+.push{font-size:13px;color:var(--mute)}
+.push b{color:var(--ink);font-weight:600}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.empty,.err{padding:40px 0;color:var(--mute);text-align:center}
+</style>
+<main class="wrap">
+  <ul class="feed" id="feed" aria-live="polite"></ul>
+</main>
+
+<style>
+.body{border-top:1px solid var(--line);padding:6px 18px 18px}
+.body h3{font:600 13px/1.3 "Public Sans",sans-serif;color:var(--mute);margin:18px 0 8px}
+.signs{display:grid;gap:10px}
+.sign{display:grid;grid-template-columns:7.5em 1fr;gap:4px 12px;align-items:start}
+.sign .nm{font-weight:600;font-size:15px}
+.lv{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;margin-top:4px}
+.lv.low{background:var(--soft);color:var(--mute)}.lv.medium{background:var(--mid);color:#1a1000}.lv.high{background:var(--sig);color:#fff}
+.lv.pending{background:none;border:1px dashed var(--line);color:var(--mute)}
+.sign p{margin:0;font-size:15px}
+.fig{position:relative;height:90px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.ctry{display:grid;gap:4px;font-size:14px}
+.ctry div{display:grid;grid-template-columns:9em 1fr 4.5em;gap:8px;align-items:center}
+.ctry .b{height:8px;border-radius:2px;background:var(--ink);opacity:.75}
+.ctry .b.up{background:var(--sig);opacity:1}
+.ctry .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.arts{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.arts li{font-size:15px;line-height:1.4}
+.arts small{display:block;color:var(--mute);font-size:13px}
+.arts .st{color:var(--sig);font-weight:600}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.links a{font-size:14px;font-weight:600;padding:10px 14px;border:1px solid var(--line);border-radius:8px;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+@media(max-width:600px){.sign{grid-template-columns:1fr}.ctry div{grid-template-columns:7em 1fr 4em}}
+</style>
+
+<style>
+.how{border-top:3px double var(--ink);margin-top:28px;padding:22px 0 48px}
+.how h2{font:700 28px/1.1 Newsreader,Georgia,serif;margin:0 0 10px}
+.how ol{padding-left:1.2em;margin:10px 0}
+.how li{margin-bottom:8px}
+.how p{max-width:68ch}
+.note{background:var(--soft);border-radius:10px;padding:14px 16px;font-size:15px}
+</style>
+<section class="wrap how" id="how">
+  <h2>How the grading works</h2>
+  <p>Every hour this page downloads the newest batch of English-language web news from GDELT, a public project that monitors news outlets worldwide. Articles about the same event are grouped into a story, and each story is scored 0–100 on five signs:</p>
+  <ol>
+    <li><b>Emotion first.</b> How negative and charged the article language is compared with everything else published today, plus charged headline words (“shocking”, “slams”, “chaos”).</li>
+    <li><b>Same phrase everywhere.</b> Identical five-word phrasing showing up in many unrelated outlets, especially across several countries. Known wire and syndication sites are left out.</li>
+    <li><b>Sourcing loops.</b> How many articles quote nobody directly, how many headlines lean on “reportedly / sources say / claims”, and whether state-affiliated outlets are carrying it.</li>
+    <li><b>Sudden spike.</b> Whether the story's key terms jumped far above their level on previous days. This one needs about three days of history before it grades anything.</li>
+    <li><b>Us vs. them.</b> How heavily the articles use “we / they” group language, plus words like “enemy”, “regime”, “traitor” or urgency cues like “share this”.</li>
+  </ol>
+  <p>A sign is <b>lit</b> when it scores 60 or higher. “Pushed in” lists countries where a story gets at least twice its normal share of coverage.</p>
+  <p class="note">These are patterns, not verdicts. A real disaster is emotional, a wire story repeats the same words, and breaking news spikes. A story with several signs lit is one to read carefully and cross-check, not proof that anyone is running an operation. State-affiliated outlets are flagged for every government, the US and its allies included.</p>
+</section>
+
+<script>
+{
+const LABEL = {emotion:"Emotion first", phrase:"Same phrase", sourcing:"Sourcing loops", timing:"Sudden spike", usthem:"Us vs. them"};
+const ORDER = ["emotion","phrase","sourcing","timing","usthem"];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = u => /^https?:\/\//i.test(u||"") ? esc(u) : "#";
+const ago = ts => { const m = Math.max(0, Math.round((Date.now()/1000 - ts)/60)); if (m < 60) return m + " min ago"; const h = Math.round(m/60); return h < 48 ? h + "h ago" : Math.round(h/24) + "d ago"; };
+const feedEl = document.getElementById("feed");
+const statsEl = document.getElementById("stats");
+const minSel = document.getElementById("minlit");
+const spanSel = document.getElementById("span");
+let hist = null, histLoading = false;
+let data = null, tab = "hot", scope = "all", open = new Set();
+
+try { const s = JSON.parse(localStorage.getItem("ns-prefs") || "{}"); if (s.tab) tab = s.tab; if (s.scope) scope = s.scope; if (s.min) minSel.value = s.min; if (s.span) spanSel.value = s.span; } catch (e) {}
+function savePrefs(){ try { localStorage.setItem("ns-prefs", JSON.stringify({tab, scope, min: minSel.value, span: spanSel.value})); } catch (e) {} }
+
+function meter(signs){
+  const by = Object.fromEntries(signs.map(s => [s.key, s]));
+  return '<span class="meter" aria-hidden="true">' + ORDER.map(k => `<i class="${esc(by[k]?.level || 'low')}" title="${esc(LABEL[k])}"></i>`).join("") + "</span>";
+}
+
+function card(s){
+  const isOpen = open.has(s.id);
+  const pushed = s.pushed_in?.length ? `<span class="push">Pushed in <b>${s.pushed_in.map(c => esc(c.c)).join(", ")}</b></span>` : "";
+  const st = s.state_outlets?.length ? `<span class="badge">${s.state_outlets.length} state-affiliated outlet${s.state_outlets.length>1?"s":""}</span>` : "";
+  return `<li class="card" id="${esc(s.id)}">
+    <button class="head" aria-expanded="${isOpen}" data-id="${esc(s.id)}">
+      <h2 class="ttl">${esc(s.title)}</h2>
+      <div class="meta"><span>${s.outlets} outlets</span><span>${s.countries.filter(c=>c.c!=="Unknown").length} countries</span>${span() === 1 ? `<span>${s.articles} articles</span>` : ""}<span>first seen ${ago(s.first)}</span>${span() > 1 && Date.now()/1000 - s.last > 86400 ? `<span>last seen ${ago(s.last)}</span>` : ""}</div>
+      <div class="sigrow">${meter(s.signs)}<span class="lit ${s.lit>=3?'h':''}">${s.lit} of 5 signs lit</span>${pushed}${st}</div>
+    </button>
+    ${isOpen ? body(s) : ""}
+  </li>`;
+}
+
+function body(s){
+  const by = Object.fromEntries(s.signs.map(x => [x.key, x]));
+  const signs = ORDER.map(k => { const g = by[k]; const lvl = g.level === "pending" ? "pending" : g.level;
+    const txt = lvl === "pending" ? "not yet" : `${lvl} · ${g.score}`;
+    return `<div class="sign"><div><div class="nm">${esc(LABEL[k])}</div><span class="lv ${esc(lvl)}">${esc(txt)}</span></div><p>${esc(g.why)}</p></div>`; }).join("");
+  const known = s.countries.filter(c => c.c !== "Unknown");
+  const maxN = Math.max(1, ...known.map(c => c.n));
+  const ctry = known.slice(0, 8).map(c => `<div><span>${esc(c.c)}</span><span class="b ${c.lift>=2&&c.n>=3?'up':''}" style="width:${Math.max(4, 100*c.n/maxN).toFixed(0)}%"></span><span class="n">${c.n} · ${c.lift}×</span></div>`).join("");
+  const arts = s.sample.map(a => `<li><a href="${safeUrl(a.u)}" target="_blank" rel="noopener">${esc(a.t)}</a><small>${esc(a.d)} · ${esc(a.c)} · ${ago(a.ts)}${a.state ? ` · <span class="st">state-affiliated (${esc(a.state)})</span>` : ""}</small></li>`).join("");
+  const q = encodeURIComponent((s.terms || []).slice(0,3).join(" ") || s.title);
+  return `<div class="body">
+    <h3>The five signs</h3><div class="signs">${signs}</div>
+    ${span() === 1 ? `<h3>Coverage by hour, last 24 hours</h3><div class="fig"><svg data-hours="${esc(s.hours.join(","))}" data-from="24h ago" data-to="now" role="img" aria-label="Articles per hour over the last 24 hours"></svg></div>`
+      : `<h3>Outlets covering it each day, last ${span() === 7 ? "7 days" : "3 weeks"}</h3><div class="fig"><svg data-hours="${esc((s["days_" + span()] || []).join(","))}" data-from="${span()} days ago" data-to="today" role="img" aria-label="Outlets per day"></svg></div>
+         <p class="push">Grades are from this story's biggest day of coverage.</p>`}
+    ${ctry ? `<h3>Where it's covered (articles · share vs. that country's normal)</h3><div class="ctry">${ctry}</div>` : ""}
+    <h3>Articles from different outlets</h3><ul class="arts">${arts}</ul>
+    <div class="links">${checkLinks(s.sample[0]?.u || "", s.title, (s.terms || []).slice(0,3).join(" ") || s.title)}</div>
+  </div>`;
+}
+
+// ---------- checking: hand a story or link to Claude, fact-checkers and other coverage
+function claudePrompt(url, title){
+  const what = url ? `this news article: ${url}` : `this news story: "${title}"`;
+  return `Use my news-check skill if I have it. Check ${what}` + (url && title ? ` (headline: "${title}")` : "") + `
+
+1. Summarize what it claims, separating facts from opinion.
+2. Find how at least 5 other outlets cover the same event, across the political spectrum and at least two other countries. Say what each includes or leaves out compared with this one.
+3. Search fact-checkers (Snopes, PolitiFact, FactCheck.org, AP Fact Check, Reuters Fact Check, Full Fact, Lead Stories, Google Fact Check Explorer) for its key claims and report any verdicts.
+4. Grade it on five manipulation signs, low/medium/high, with a reason for each: emotion before facts, same phrase everywhere, sourcing that loops back on itself, convenient timing, and us-vs-them framing or pressure.
+5. Bottom line: what is well supported, what is disputed or unverified, and what important context is missing.
+Cite your sources.`;
+}
+function checkLinks(url, title, query){
+  const q = encodeURIComponent(query || title || "");
+  const p = encodeURIComponent(claudePrompt(url, title));
+  return `<a class="go claude" href="https://claude.ai/new?q=${p}" target="_blank" rel="noopener" data-p="${esc(claudePrompt(url, title))}">Check with Claude</a>` +
+    `<a href="https://toolbox.google.com/factcheck/explorer/search/${q};hl=en" target="_blank" rel="noopener">Fact checks (Google)</a>` +
+    `<a href="https://www.snopes.com/search/?q=${q}" target="_blank" rel="noopener">Snopes</a>` +
+    `<a href="https://www.politifact.com/search/?q=${q}" target="_blank" rel="noopener">PolitiFact</a>` +
+    `<a href="https://news.google.com/search?q=${q}" target="_blank" rel="noopener">Other coverage</a>`;
+}
+// copy the prompt too, in case Claude opens without it filled in
+document.addEventListener("click", e => {
+  const a = e.target.closest("a.claude"); if (!a) return;
+  try { navigator.clipboard.writeText(a.dataset.p).then(() => {
+    if (!a.nextElementSibling?.classList.contains("copied")) a.insertAdjacentHTML("afterend", '<span class="copied">Prompt copied, paste it if Claude opens empty</span>');
+  }).catch(() => {}); } catch (err) {}
+});
+
+const sform = document.getElementById("sform"), qEl = document.getElementById("q"), spanel = document.getElementById("spanel");
+let query = "", forcedList = null;
+function slugWords(u){
+  try { const x = new URL(u); const seg = x.pathname.split("/").filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
+    return seg.replace(/\.[a-z]+$/i, "").replace(/[-_]+/g, " ").replace(/\b\d{4,}\b/g, "").replace(/\s+/g, " ").trim();
+  } catch (e) { return ""; }
+}
+function runSearch(){
+  query = qEl.value.trim();
+  forcedList = null;
+  if (!query){ spanel.innerHTML = ""; render(); return; }
+  if (/^https?:\/\//i.test(query)){
+    const words = slugWords(query);
+    let found = null;
+    if (cur()) for (const s of Object.values(cur().stories)) if (s.sample.some(a => a.u === query)) { found = s; break; }
+    spanel.innerHTML = `<div class="panel"><h2>Check this article</h2>
+      <p>${found ? `It's part of a story in your feed: <b>${esc(found.title)}</b> (${found.lit} of 5 signs lit).` : "Claude reads the article, compares it with other outlets, looks for fact checks and grades the five signs. The other buttons search by the words in the link."}</p>
+      <div class="links">${checkLinks(query, found?.title || "", words || found?.title || "")}</div></div>`;
+    if (found) { open.add(found.id); }
+    forcedList = found ? [found] : null;
+    render();
+    return;
+  }
+  spanel.innerHTML = `<div class="panel"><h2>Check “${esc(query)}”</h2><p>Matching stories from the last 24 hours are listed below. To dig deeper:</p><div class="links">${checkLinks("", query, query)}</div></div>`;
+  render();
+}
+sform.addEventListener("submit", e => { e.preventDefault(); runSearch(); });
+qEl.addEventListener("search", runSearch);   // fires when the built-in ✕ clears the box
+qEl.addEventListener("input", () => { if (!qEl.value) runSearch(); });
+
+function drawCharts(){
+  for (const svg of feedEl.querySelectorAll("svg[data-hours]")){
+    const hrs = svg.dataset.hours.split(",").map(Number);
+    const W = svg.clientWidth, H = svg.clientHeight, max = Math.max(1, ...hrs), bw = W / hrs.length;
+    let out = "";
+    hrs.forEach((v, i) => { const h = (H - 18) * v / max; out += `<rect x="${(i*bw+1).toFixed(1)}" y="${(H-16-h).toFixed(1)}" width="${Math.max(1,bw-2).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="currentColor" opacity="${v===max?1:.55}"/>`; });
+    out += `<text x="0" y="${H-2}" font-size="12" fill="currentColor" opacity=".6">${esc(svg.dataset.from)}</text><text x="${W}" y="${H-2}" font-size="12" text-anchor="end" fill="currentColor" opacity=".6">${esc(svg.dataset.to)}</text>`;
+    svg.innerHTML = out;
+  }
+}
+const ro = new ResizeObserver(drawCharts);
+
+function render(){
+  const forced = forcedList;
+  document.querySelectorAll(".tab[data-k]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.k === tab)));
+  document.querySelectorAll(".tab[data-s]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.s === scope)));
+  if (!data) return;
+  if (span() > 1 && !hist) {
+    feedEl.innerHTML = `<li class="empty">${histLoading ? "Loading the archive…" : "The archive appears after the next update."}</li>`;
+    return;
+  }
+  const C = cur();
+  const min = Number(minSel.value);
+  const L = C.lists[scope] || (scope === "all" ? C.lists : null);   // older feeds had no regions
+  const ids = (L && L[tab]) || [];
+  let list;
+  if (forced) list = forced;
+  else if (query && !/^https?:\/\//i.test(query)) {   // word search covers every story in the feed
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    list = Object.values(C.stories).filter(s => {
+      const hay = (s.title + " " + (s.terms || []).join(" ") + " " + s.sample.map(a => a.t).join(" ")).toLowerCase();
+      return terms.every(t => hay.includes(t)) && s.lit >= min && (scope === "all" || !s.scope || s.scope === scope);
+    }).sort((a, b) => b.outlets - a.outlets);
+    if (!list.length) { feedEl.innerHTML = `<li class="empty">No stories in the last 24 hours mention “${esc(query)}”. Use the buttons above to search beyond the feed.</li>`; return; }
+  } else list = ids.map(id => C.stories[id]).filter(s => s && s.lit >= min);
+  const where = scope === "us" ? " U.S." : scope === "world" ? " world" : "";
+  feedEl.innerHTML = list.length ? list.map(card).join("") :
+    `<li class="empty">${!L ? "The U.S. / World split appears after the next hourly update." : (tab === "latest" ? `No new${where} stories in the last 6 hours` : `No${where} stories`) + (min ? " with that many signs lit" : "") + ". Try another tab or filter."}</li>`;
+  feedEl.querySelectorAll("svg[data-hours]").forEach(s => ro.observe(s));
+  drawCharts();
+}
+
+feedEl.addEventListener("click", e => {
+  const b = e.target.closest("button.head"); if (!b) return;
+  const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
+});
+document.querySelectorAll(".tab[data-k]").forEach(b => b.addEventListener("click", () => { tab = b.dataset.k; open.clear(); savePrefs(); render(); }));
+document.querySelectorAll(".tab[data-s]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.s; open.clear(); savePrefs(); render(); }));
+minSel.addEventListener("change", () => { savePrefs(); render(); });
+spanSel.addEventListener("change", () => { open.clear(); savePrefs(); if (span() > 1) loadHist(); query ? runSearch() : render(); });
+function span(){ return Number(spanSel.value) || 1; }
+function cur(){
+  if (span() === 1) return data;
+  if (!hist) return null;
+  return {lists: hist.windows[String(span())] || {}, stories: hist.stories};
+}
+async function loadHist(){
+  if (histLoading) return;
+  histLoading = true; render();
+  try { const r = await fetch("history.json?t=" + Date.now(), {cache: "no-store"}); if (r.ok) hist = await r.json(); } catch (e) {}
+  histLoading = false;
+  query ? runSearch() : render();
+}
+
+async function load(){
+  try {
+    const r = await fetch("feed.json?t=" + Date.now(), {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    const age = ago(data.generated);
+    statsEl.innerHTML = `<span>Updated <b>${esc(age)}</b></span><span><b>${data.articles.toLocaleString()}</b> articles</span><span><b>${data.outlets.toLocaleString()}</b> outlets</span><span><b>${data.countries}</b> countries</span><span><b>${data.stories_total.toLocaleString()}</b> stories, last 24h</span>` +
+      (data.baseline_days < 3 ? `<span>Sudden-spike grading starts after 3 days of history</span>` : "") +
+      (data.history_days != null && data.history_days < 21 ? `<span>Archive so far: ${esc(data.history_days)} of 21 days</span>` : "");
+    if (span() > 1) await loadHist();
+    query ? runSearch() : render();
+  } catch (e) {
+    statsEl.innerHTML = "<span>The feed hasn't been built yet. The first update runs within the hour.</span>";
+    feedEl.innerHTML = '<li class="err">No feed yet.</li>';
+  }
+}
+render(); load(); setInterval(load, 15 * 60 * 1000);
+}
+</script>
+</body>
+</html>
